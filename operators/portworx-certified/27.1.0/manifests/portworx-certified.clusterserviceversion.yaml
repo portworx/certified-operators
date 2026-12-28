@@ -80,7 +80,7 @@ spec:
     - name: portworx-operator
       image: docker.io/portworx/px-operator:27.1.0-dev
     - name: px-plugin
-      image: pure-artifactory.dev.purestorage.com/px-docker-prod-virtual/portworx/base-portworx-dynamic-plugin:2.5.0-csi-dev
+      image: docker.io/portworx/base-portworx-dynamic-plugin:2.5.0-dev
   labels:
     operated-by: portworx-operator
   selector:
@@ -302,7 +302,7 @@ spec:
               automountServiceAccountToken: false
               containers:
               - name: px-plugin
-                image: pure-artifactory.dev.purestorage.com/px-docker-prod-virtual/portworx/base-portworx-dynamic-plugin:2.5.0-csi-dev
+                image: docker.io/portworx/base-portworx-dynamic-plugin:2.5.0-dev
                 imagePullPolicy: IfNotPresent
                 ports:
                 - containerPort: 9443
