@@ -2101,7 +2101,9 @@ spec:
                       The specs will be applied to all nodes in the cluster that match the node group selector.
                       The number of nodes that will come up with storage are constrained by maxStorageNodes, maxStorageNodesPerZone and maxStorageNodesPerZonePerNodeGroup.
                     items:
+                      maxLength: 1024
                       type: string
+                    maxItems: 64
                     type: array
                   initialStorageNodes:
                     description: InitialStorageNodes specifies the number of storage
@@ -2113,10 +2115,12 @@ spec:
                   journalDeviceSpec:
                     description: JournalDeviceSpec specifies the cloud device Portworx
                       uses for journaling.
+                    maxLength: 1024
                     type: string
                   kvdbDeviceSpec:
                     description: KvdbDeviceSpec specifies the cloud device Portworx
                       uses for an internal KVDB.
+                    maxLength: 1024
                     type: string
                   maxStorageNodes:
                     description: MaxStorageNodes specifies the maximum number of storage
@@ -2156,8 +2160,19 @@ spec:
                     description: SystemMdDeviceSpec is the device spec for the metadata
                       device. This device will be used to store system metadata by
                       the driver.
+                    maxLength: 1024
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - message: poolLabels is not supported in Pure cloud drive specs;
+                    remove it from cloudStorage device specs
+                  rule: '!has(self.provider) || self.provider.lowerAscii() != ''pure''
+                    || ((!has(self.deviceSpecs) || self.deviceSpecs.all(d, !d.matches(''(^|,)
+                    *poolLabels *(=|,|$)''))) && (!has(self.journalDeviceSpec) ||
+                    !self.journalDeviceSpec.matches(''(^|,) *poolLabels *(=|,|$)''))
+                    && (!has(self.systemMetadataDeviceSpec) || !self.systemMetadataDeviceSpec.matches(''(^|,)
+                    *poolLabels *(=|,|$)'')) && (!has(self.kvdbDeviceSpec) || !self.kvdbDeviceSpec.matches(''(^|,)
+                    *poolLabels *(=|,|$)'')))'
               clusterDiags:
                 description: ClusterDiags contains the details for the cluster diags
                   feature.
@@ -2171,6 +2186,13 @@ spec:
                     description: Image is docker image of the cluster diags container
                     type: string
                 type: object
+              commonImageRegistries:
+                description: |-
+                  CommonImageRegistries are additional registries that are treated like docker.io when
+                  rewriting image names for customImageRegistry.
+                items:
+                  type: string
+                type: array
               cosi:
                 description: COSI configures Container Object Storage Interface support.
                 properties:
@@ -2289,6 +2311,11 @@ spec:
                             type: object
                         type: object
                     type: object
+                  hostNetwork:
+                    description: |-
+                      HostNetwork if set to false, the Pure CSI node plugin pods do not use the host's network.
+                      Default value is `true`.
+                    type: boolean
                   installSnapshotController:
                     description: InstallSnapshotController flag indicates whether
                       CSI Snapshot Controller needs to be installed for the storage
@@ -2837,6 +2864,16 @@ spec:
                   repository) that will be used instead of index.docker.io to download Docker
                   images. (Example: myregistry.net:5443 or myregistry.com/myrepository)
                 type: string
+              defaultStorageClasses:
+                description: DefaultStorageClasses contains the configuration of the
+                  default StorageClasses installed by the operator.
+                properties:
+                  enabled:
+                    description: |-
+                      Enabled if set to false, the operator does not install the default Portworx StorageClasses.
+                      Default value is `true`.
+                    type: boolean
+                type: object
               deleteStrategy:
                 description: |-
                   DeleteStrategy indicates what happens when the Portworx `StorageCluster` object is deleted.
@@ -2991,6 +3028,7 @@ spec:
                   required:
                   - name
                   type: object
+                maxItems: 1000
                 type: array
               everpureStorageOperator:
                 description: EverpureStorageOperator contains the configuration for
@@ -3012,6 +3050,10 @@ spec:
                   what Portworx features need to be enabled.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
+              hostPID:
+                description: HostPID if set to true, the Portworx pod uses the host's
+                  PID namespace. Default value is `false`.
+                type: boolean
               image:
                 description: Image is docker image of the Portworx monitor image
                 type: string
@@ -3058,6 +3100,8 @@ spec:
                     description: |-
                       EnableTLS determines whether Transport Layer Security (TLS) is used for internal KVDB communication.
                       When set to true, all KVDB traffic is encrypted using TLS. Default value is false.
+                      To enable TLS on an existing cluster, also set the `portworx.io/migration-to-kvdb-tls: "true"`
+                      annotation on the StorageCluster. Once enabled, TLS cannot be disabled.
                     type: boolean
                   endpoints:
                     description: Endpoints is the list of endpoints for your external
@@ -3066,6 +3110,7 @@ spec:
                       Portworx ignores the spec.kvdb.internal field and it uses the
                       external KVDB
                     items:
+                      pattern: ^(etcd:)?https?://.+
                       type: string
                     type: array
                   internal:
@@ -3128,6 +3173,19 @@ spec:
                         type: object
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: kvdb.enableTLS applies only to the internal KVDB; for an
+                    external KVDB, use https:// endpoints instead
+                  rule: '!(has(self.enableTLS) && self.enableTLS) || !has(self.endpoints)
+                    || size(self.endpoints) == 0 || (has(self.internal) && self.internal)'
+              log:
+                description: Log contains the logging configuration of Portworx.
+                properties:
+                  fileLocation:
+                    description: FileLocation is the path of the file Portworx writes
+                      its logs to.
+                    type: string
+                type: object
               metadata:
                 description: Metadata contains metadata of StorageCluster components
                 properties:
@@ -3144,6 +3202,10 @@ spec:
                       key and value pairs
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+                    x-kubernetes-validations:
+                    - message: each key in spec.metadata.annotations must be a component
+                        locator in the format <kind>/<name>, e.g. deployment/stork
+                      rule: self.all(k, k.matches('^[^/]+/[^/]+$'))
                   labels:
                     additionalProperties:
                       additionalProperties:
@@ -3157,6 +3219,10 @@ spec:
                       pairs
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+                    x-kubernetes-validations:
+                    - message: each key in spec.metadata.labels must be a component
+                        locator in the format <kind>/<name>, e.g. deployment/stork
+                      rule: self.all(k, k.matches('^[^/]+/[^/]+$'))
                 type: object
               monitoring:
                 description: Monitoring contains monitoring configuration for the
@@ -3171,6 +3237,10 @@ spec:
                     description: |-
                       Grafana contains the configurations of Grafana stack that will be deployed to monitor
                       metrics from the storage cluster.
+
+                      DEPRECATED: the operator no longer deploys or maintains Grafana. The
+                      field is accepted for backwards compatibility but is ignored at reconcile
+                      time regardless of the Portworx version. See PWX-63668.
                     properties:
                       enabled:
                         description: Enabled decides whether grafana stack needs to
@@ -5768,10 +5838,22 @@ spec:
                           type: object
                         type: array
                     type: object
+                    x-kubernetes-validations:
+                    - message: monitoring.prometheus.alertManager.enabled requires
+                        monitoring.prometheus.enabled to be true
+                      rule: (has(self.enabled) && self.enabled) || !has(self.alertManager)
+                        || !has(self.alertManager.enabled) || !self.alertManager.enabled
                   telemetry:
                     description: Telemetry contains custom configuration for storage
                       driver telemetry. This is optional.
                     properties:
+                      arcusLocation:
+                        description: ArcusLocation is the location of the Arcus endpoint
+                          telemetry reports to. Default value is `external`.
+                        enum:
+                        - internal
+                        - external
+                        type: string
                       enabled:
                         description: Enabled decides whether telemetry needs to be
                           enabled
@@ -5801,6 +5883,14 @@ spec:
                               container of the px-telemetry-metrics-collector deployment
                             type: string
                         type: object
+                      registrationRenewIntervalDays:
+                        description: |-
+                          RegistrationRenewIntervalDays is how often, in days, telemetry renews its registration.
+                          Default value is `30`.
+                        format: int32
+                        maximum: 30
+                        minimum: 1
+                        type: integer
                       resources:
                         description: |-
                           Resources define resources requests and limits for telemetry pods.
@@ -5858,7 +5948,17 @@ spec:
                             type: object
                         type: object
                     type: object
+                    x-kubernetes-validations:
+                    - message: telemetry.metricsCollector.enabled requires telemetry.enabled
+                        to be true
+                      rule: (has(self.enabled) && self.enabled) || !has(self.metricsCollector)
+                        || !has(self.metricsCollector.enabled) || !self.metricsCollector.enabled
                 type: object
+                x-kubernetes-validations:
+                - message: monitoring.grafana.enabled requires monitoring.prometheus.enabled
+                    to be true
+                  rule: '!has(self.grafana) || !has(self.grafana.enabled) || !self.grafana.enabled
+                    || (has(self.prometheus) && has(self.prometheus.enabled) && self.prometheus.enabled)'
               network:
                 description: Network is to specify network configuration for the selected
                   nodes, similar to the one [specified at cluster level](#network-configuration).
@@ -5869,11 +5969,69 @@ spec:
                     description: DataInterface is the network interface used by driver
                       for data traffic
                     type: string
+                  dnsConfig:
+                    description: |-
+                      DNSConfig is the DNS configuration of the Portworx pod, merged with the configuration
+                      generated from dnsPolicy.
+                    properties:
+                      nameservers:
+                        description: |-
+                          A list of DNS name server IP addresses.
+                          This will be appended to the base nameservers generated from DNSPolicy.
+                          Duplicated nameservers will be removed.
+                        items:
+                          type: string
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      options:
+                        description: |-
+                          A list of DNS resolver options.
+                          This will be merged with the base options generated from DNSPolicy.
+                          Duplicated entries will be removed. Resolution options given in Options
+                          will override those that appear in the base DNSPolicy.
+                        items:
+                          description: PodDNSConfigOption defines DNS resolver options
+                            of a pod.
+                          properties:
+                            name:
+                              description: Required.
+                              type: string
+                            value:
+                              type: string
+                          type: object
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      searches:
+                        description: |-
+                          A list of DNS search domains for host-name lookup.
+                          This will be appended to the base search paths generated from DNSPolicy.
+                          Duplicated search paths will be removed.
+                        items:
+                          type: string
+                        type: array
+                        x-kubernetes-list-type: atomic
+                    type: object
+                  dnsPolicy:
+                    description: |-
+                      DNSPolicy is the DNS policy of the Portworx pod. If empty, the Kubernetes default is used.
+                      When set to None, dnsConfig with at least one nameserver is required.
+                    enum:
+                    - ClusterFirstWithHostNet
+                    - ClusterFirst
+                    - Default
+                    - None
+                    type: string
                   mgmtInterface:
                     description: MgmtInterface is the network interface used by Portworx
                       for control plane traffic
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - message: dnsConfig with at least one nameserver is required when
+                    dnsPolicy is None
+                  rule: '!has(self.dnsPolicy) || self.dnsPolicy != ''None'' || (has(self.dnsConfig)
+                    && has(self.dnsConfig.nameservers) && size(self.dnsConfig.nameservers)
+                    > 0)'
               nodes:
                 description: |-
                   Nodes node level configurations that will override the ones at cluster
@@ -5896,15 +6054,19 @@ spec:
                             The specs will be applied to all nodes in the cluster that match the node group selector.
                             The number of nodes that will come up with storage are constrained by maxStorageNodes, maxStorageNodesPerZone and maxStorageNodesPerZonePerNodeGroup.
                           items:
+                            maxLength: 1024
                             type: string
+                          maxItems: 64
                           type: array
                         journalDeviceSpec:
                           description: JournalDeviceSpec specifies the cloud device
                             Portworx uses for journaling.
+                          maxLength: 1024
                           type: string
                         kvdbDeviceSpec:
                           description: KvdbDeviceSpec specifies the cloud device Portworx
                             uses for an internal KVDB.
+                          maxLength: 1024
                           type: string
                         maxStorageNodesPerZonePerNodeGroup:
                           description: MaxStorageNodesPerZonePerNodeGroup maximum
@@ -5917,6 +6079,7 @@ spec:
                           description: SystemMdDeviceSpec is the device spec for the
                             metadata device. This device will be used to store system
                             metadata by the driver.
+                          maxLength: 1024
                           type: string
                       type: object
                     clusterDomain:
@@ -6045,7 +6208,12 @@ spec:
                         required:
                         - name
                         type: object
+                      maxItems: 1000
                       type: array
+                    hostPID:
+                      description: HostPID if set to true, the Portworx pod uses the
+                        host's PID namespace. Default value is `false`.
+                      type: boolean
                     miscArgs:
                       description: |-
                         MiscArgs is a string of arguments passed to portworx container
@@ -6061,11 +6229,74 @@ spec:
                           description: DataInterface is the network interface used
                             by driver for data traffic
                           type: string
+                        dnsConfig:
+                          description: |-
+                            DNSConfig is the DNS configuration of the Portworx pod, merged with the configuration
+                            generated from dnsPolicy.
+                          properties:
+                            nameservers:
+                              description: |-
+                                A list of DNS name server IP addresses.
+                                This will be appended to the base nameservers generated from DNSPolicy.
+                                Duplicated nameservers will be removed.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            options:
+                              description: |-
+                                A list of DNS resolver options.
+                                This will be merged with the base options generated from DNSPolicy.
+                                Duplicated entries will be removed. Resolution options given in Options
+                                will override those that appear in the base DNSPolicy.
+                              items:
+                                description: PodDNSConfigOption defines DNS resolver
+                                  options of a pod.
+                                properties:
+                                  name:
+                                    description: Required.
+                                    type: string
+                                  value:
+                                    type: string
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            searches:
+                              description: |-
+                                A list of DNS search domains for host-name lookup.
+                                This will be appended to the base search paths generated from DNSPolicy.
+                                Duplicated search paths will be removed.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        dnsPolicy:
+                          description: |-
+                            DNSPolicy is the DNS policy of the Portworx pod. If empty, the Kubernetes default is used.
+                            When set to None, dnsConfig with at least one nameserver is required.
+                          enum:
+                          - ClusterFirstWithHostNet
+                          - ClusterFirst
+                          - Default
+                          - None
+                          type: string
                         mgmtInterface:
                           description: MgmtInterface is the network interface used
                             by Portworx for control plane traffic
                           type: string
                       type: object
+                      x-kubernetes-validations:
+                      - message: dnsConfig with at least one nameserver is required
+                          when dnsPolicy is None
+                        rule: '!has(self.dnsPolicy) || self.dnsPolicy != ''None''
+                          || (has(self.dnsConfig) && has(self.dnsConfig.nameservers)
+                          && size(self.dnsConfig.nameservers) > 0)'
+                    privileged:
+                      description: |-
+                        Privileged if set to false, the Portworx container runs unprivileged with only the
+                        capabilities Portworx needs, instead of as a privileged container. Default value is `true`.
+                      type: boolean
                     runtimeOptions:
                       additionalProperties:
                         type: string
@@ -6181,7 +6412,31 @@ spec:
                             including partitions. This will be ignored if Devices is not empty. Default value is `false`.
                           type: boolean
                       type: object
+                      x-kubernetes-validations:
+                      - message: storage.devices cannot be combined with useAll or
+                          useAllWithPartitions set to true
+                        rule: '!has(self.devices) || size(self.devices) == 0 || !((has(self.useAll)
+                          && self.useAll) || (has(self.useAllWithPartitions) && self.useAllWithPartitions))'
                   type: object
+                  x-kubernetes-validations:
+                  - message: a node spec can have either storage or cloudStorage,
+                      not both
+                    rule: '!(has(self.storage) && has(self.cloudStorage))'
+                  - message: a node spec with cloudStorage must select nodes by a
+                      labelSelector that uses exactly one label key, and must not
+                      use nodeName
+                    rule: '!has(self.cloudStorage) || (has(self.selector) && (!has(self.selector.nodeName)
+                      || size(self.selector.nodeName) == 0) && has(self.selector.labelSelector)
+                      && ((has(self.selector.labelSelector.matchLabels) && size(self.selector.labelSelector.matchLabels)
+                      > 0) ? size(self.selector.labelSelector.matchLabels) == 1 :
+                      (has(self.selector.labelSelector.matchExpressions) && size(self.selector.labelSelector.matchExpressions)
+                      > 0)))'
+                  - message: a node selector must set exactly one of nodeName or labelSelector
+                    rule: 'has(self.selector) && (has(self.selector.labelSelector)
+                      ? (!has(self.selector.nodeName) || size(self.selector.nodeName)
+                      == 0) : (has(self.selector.nodeName) && size(self.selector.nodeName)
+                      > 0))'
+                maxItems: 5000
                 type: array
               ocpDynamicPlugin:
                 description: OCPDynamicPlugin contains configuration for the OCP console
@@ -6621,20 +6876,20 @@ spec:
                           prometheus, which is also used when Type is empty.
                         type: string
                     type: object
-                  operationCenter:
+                  operationsCenter:
                     description: |-
-                      OperationCenter contains configuration for the PX Operation Center UI that
+                      OperationsCenter contains configuration for the PX Operations Center UI that
                       uses the PX Platform Agent. It remains disabled when this block is unset.
                     properties:
                       enabled:
                         description: |-
-                          Enabled explicitly enables or disables the PX Operation Center UI. When
+                          Enabled explicitly enables or disables the PX Operations Center UI. When
                           unset, the UI is disabled. The PX Platform Agent must also be enabled,
                           because the UI serves all of its data through the agent.
                         type: boolean
                       image:
                         description: |-
-                          Image overrides the PX Operation Center UI image resolved from the release
+                          Image overrides the PX Operations Center UI image resolved from the release
                           manifest.
                         type: string
                     type: object
@@ -8374,6 +8629,34 @@ spec:
                       type: object
                     type: array
                 type: object
+              podDisruptionBudget:
+                description: |-
+                  PodDisruptionBudget governs how Portworx protects itself from voluntary evictions, such as node
+                  drains during Kubernetes or platform upgrades. It does not affect Portworx upgrades, which are
+                  governed by updateStrategy.
+                properties:
+                  enabled:
+                    description: |-
+                      Enabled if set to false, the operator does not create any PodDisruptionBudget, including the
+                      KVDB one. Default value is `true`.
+                    type: boolean
+                  mode:
+                    description: |-
+                      Mode is how the px-storage PodDisruptionBudgets are laid out. `PerNode` is not used when
+                      dynamic pools are enabled. Default value is `ClusterWide`.
+                    enum:
+                    - ClusterWide
+                    - PerNode
+                    type: string
+                  storageMinAvailable:
+                    description: |-
+                      StorageMinAvailable is the minAvailable of the px-storage PodDisruptionBudget. The operator
+                      ignores a value below Portworx quorum or not lower than the number of storage nodes, and
+                      uses the number of storage nodes minus one instead.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                type: object
               portworxApi:
                 description: PortworxAPI is the spec to configure the Portworx API
                   component.
@@ -8443,6 +8726,11 @@ spec:
                 description: PriorityClassName to be passed to Podspec of px pods
                   for it to be scheduled accordingly
                 type: string
+              privileged:
+                description: |-
+                  Privileged if set to false, the Portworx container runs unprivileged with only the
+                  capabilities Portworx needs, instead of as a privileged container. Default value is `true`.
+                type: boolean
               purePlatform:
                 description: PurePlatform contains configuration for Pure Storage
                   platform integrations including Fusion and Integration Operator.
@@ -8644,6 +8932,10 @@ spec:
                           the system.guest role. Enabled and Disabled will allow or
                           disable guest role access, respectively. Default value is
                           `Enabled`.
+                        enum:
+                        - Enabled
+                        - Managed
+                        - Disabled
                         type: string
                       selfSigned:
                         description: SelfSigned is used to configure self-signed authentication
@@ -8732,6 +9024,11 @@ spec:
                       including partitions. This will be ignored if Devices is not empty. Default value is `false`.
                     type: boolean
                 type: object
+                x-kubernetes-validations:
+                - message: storage.devices cannot be combined with useAll or useAllWithPartitions
+                    set to true
+                  rule: '!has(self.devices) || size(self.devices) == 0 || !((has(self.useAll)
+                    && self.useAll) || (has(self.useAllWithPartitions) && self.useAllWithPartitions))'
               stork:
                 description: |-
                   Stork contains STORK related parameters. For more information about STORK,
@@ -12766,16 +13063,32 @@ spec:
                         cloudProvider:
                           description: CloudProvider is the cloud provider name. Example
                             - azure, aws, gcp.
+                          maxLength: 64
                           type: string
                         key:
                           description: AnnotationKey is the key of the annotation
+                          maxLength: 317
                           type: string
                         value:
                           description: AnnotationValue is the value of the annotation
+                          maxLength: 2048
                           type: string
                       required:
                       - cloudProvider
                       type: object
+                      x-kubernetes-validations:
+                      - message: an AWS workload identity credential must use key
+                          eks.amazonaws.com/role-arn and an IAM role ARN value (arn:aws:iam::<12-digit
+                          account>:role/<name>)
+                        rule: self.cloudProvider.lowerAscii() != 'aws' || (has(self.key)
+                          && self.key == 'eks.amazonaws.com/role-arn' && has(self.value)
+                          && self.value.matches('^arn:aws:iam::[0-9]{12}:role/[a-zA-Z0-9+=,.@_-]+$'))
+                      - message: an Azure workload identity credential must use key
+                          azure.workload.identity/client-id and a client ID UUID value
+                        rule: self.cloudProvider.lowerAscii() != 'azure' || (has(self.key)
+                          && self.key == 'azure.workload.identity/client-id' && has(self.value)
+                          && self.value.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'))
+                    maxItems: 16
                     type: array
                   gcp:
                     description: GCP contains configuration for GCP workload identity
@@ -12787,6 +13100,29 @@ spec:
                     type: object
                 type: object
             type: object
+            x-kubernetes-validations:
+            - message: spec.storage and spec.cloudStorage can both be set only when
+                spec.cloudStorage has no device specs (deviceSpecs, journalDeviceSpec,
+                systemMetadataDeviceSpec, kvdbDeviceSpec, maxStorageNodesPerZonePerNodeGroup)
+                and cloud storage is assigned per node through a non-empty spec.nodes
+                with no spec.nodes[].storage; otherwise remove spec.storage to use
+                cloud storage
+              rule: '!has(self.storage) || !has(self.cloudStorage) || (has(self.nodes)
+                && size(self.nodes) > 0 && self.nodes.all(n, !has(n.storage)) && !has(self.cloudStorage.deviceSpecs)
+                && !has(self.cloudStorage.journalDeviceSpec) && !has(self.cloudStorage.systemMetadataDeviceSpec)
+                && !has(self.cloudStorage.kvdbDeviceSpec) && !has(self.cloudStorage.maxStorageNodesPerZonePerNodeGroup))'
+            - message: TLS on the internal KVDB cannot be disabled once enabled. Keep
+                spec.kvdb.internal and spec.kvdb.enableTLS set to true.
+              rule: '!(has(oldSelf.kvdb) && has(oldSelf.kvdb.internal) && oldSelf.kvdb.internal
+                && has(oldSelf.kvdb.enableTLS) && oldSelf.kvdb.enableTLS) || (has(self.kvdb)
+                && has(self.kvdb.internal) && self.kvdb.internal && has(self.kvdb.enableTLS)
+                && self.kvdb.enableTLS)'
+            - message: FACD topology can only be enabled at install time; FACD_TOPOLOGY_ENABLED=true
+                cannot be added to spec.env of an existing StorageCluster
+              rule: '!(has(self.env) && self.env.exists(e, e.name == ''FACD_TOPOLOGY_ENABLED''
+                && has(e.value) && e.value in [''true'', ''True'', ''TRUE''])) ||
+                (has(oldSelf.env) && oldSelf.env.exists(e, e.name == ''FACD_TOPOLOGY_ENABLED''
+                && has(e.value) && e.value in [''true'', ''True'', ''TRUE'']))'
           status:
             description: StorageClusterStatus is the most recently observed status
               of the storage cluster.
@@ -12850,11 +13186,6 @@ spec:
                     type: string
                   autopilot:
                     description: Desired image for autopilot.
-                    type: string
-                  cacheAgent:
-                    description: |-
-                      CacheAgent specifies the PX Platform Agent image. The field name is retained
-                      for release-manifest compatibility.
                     type: string
                   certManagerAcmeSolver:
                     description: Desired image for cert-manager acmesolver.
@@ -12949,12 +13280,15 @@ spec:
                   metricsCollectorProxy:
                     description: Desired image for metrics collector proxy.
                     type: string
-                  operationCenter:
-                    description: OperationCenter specifies the PX Operation Center
+                  operationsCenter:
+                    description: OperationsCenter specifies the PX Operations Center
                       UI image.
                     type: string
                   pause:
                     description: Desired image for pause image.
+                    type: string
+                  platformAgent:
+                    description: PlatformAgent specifies the PX Platform Agent image.
                     type: string
                   prometheus:
                     description: Desired image for Prometheus.

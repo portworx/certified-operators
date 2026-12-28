@@ -161,6 +161,65 @@ spec:
                       description: Zone zone in which the node is placed
                       type: string
                   type: object
+                healthcheckProbes:
+                  description: |-
+                    HealthcheckProbes contains run-scoped results from active health check node
+                    probes. It is deliberately separate from Checks: that list belongs to the install
+                    and migration pre-flight flow, which replaces it wholesale and treats any entry
+                    it does not recognise as a pre-flight failure, so a health check writing there
+                    could block an install.
+                  items:
+                    description: |-
+                      HealthcheckProbeStatus is the result of one on-demand health check probe run on a
+                      node: facts that can only be read from the host itself, such as whether the packages
+                      Portworx needs are installed, or what is holding its ports.
+                    properties:
+                      checks:
+                        description: |-
+                          Checks is one entry per check the probe ran.
+
+                          Every check is recorded, passing or not. That is the difference from the
+                          pre-flight flow's Checks, which records only failures and so cannot express
+                          "this ran and was fine" apart from "this never ran".
+                        items:
+                          description: CheckResult captures result of a pre or post
+                            flight check
+                          properties:
+                            reason:
+                              description: Reason is the reason for success or failure
+                              type: string
+                            result:
+                              description: Result of the success or failure
+                              type: string
+                            success:
+                              description: Success indicates if the check was successful
+                                or failed
+                              type: boolean
+                            type:
+                              description: Type is the type of check that was performed
+                              type: string
+                          type: object
+                        type: array
+                      completionTime:
+                        description: |-
+                          CompletionTime is when the probe finished on this node. A health check run uses
+                          it as evidence of when the host state was observed.
+                        format: date-time
+                        type: string
+                      runUID:
+                        description: |-
+                          RunUID identifies the exact HealthcheckRun that requested these results. Using
+                          identity rather than timestamps prevents stale or concurrent probes from being
+                          mistaken for one another.
+                        minLength: 1
+                        type: string
+                    required:
+                    - runUID
+                    type: object
+                  type: array
+                  x-kubernetes-list-map-keys:
+                  - runUID
+                  x-kubernetes-list-type: map
                 kernelVersion:
                   description: Kernel version of the underlying host.
                   type: string
