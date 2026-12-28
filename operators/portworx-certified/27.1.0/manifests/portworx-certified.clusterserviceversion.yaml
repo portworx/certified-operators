@@ -305,7 +305,7 @@ spec:
               containers:
               - name: px-plugin
                 image: docker.io/portworx/base-portworx-dynamic-plugin:2.5.0-dev
-                imagePullPolicy: Always
+                imagePullPolicy: IfNotPresent
                 ports:
                 - containerPort: 9443
                   protocol: TCP
