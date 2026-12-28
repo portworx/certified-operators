@@ -300,8 +300,6 @@ spec:
                           - px-plugin
                       topologyKey: kubernetes.io/hostname
               automountServiceAccountToken: false
-              imagePullSecrets:
-              - name: regcred
               containers:
               - name: px-plugin
                 image: docker.io/portworx/base-portworx-dynamic-plugin:2.5.0-dev
